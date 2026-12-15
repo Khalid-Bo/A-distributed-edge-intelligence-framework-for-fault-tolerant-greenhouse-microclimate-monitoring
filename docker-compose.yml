@@ -1,0 +1,60 @@
+# Mist-edge demo: one sensor node (MMN), the edge coordinator (ECS), MQTT, InfluxDB, Grafana.
+# Set CSV=/app/data/<file>.csv (and mount ./data) to replay the paper's dataset instead of synthetic data.
+x-app: &app
+  build: .
+  volumes: ["models:/app/models", "./data:/app/data:ro"]
+  environment: &env
+    MQTT_HOST: mosquitto
+    CSV: ${CSV:-}
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    ports: ["1883:1883"]
+    volumes: ["./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro"]
+
+  influxdb:
+    image: influxdb:1.8
+    ports: ["8086:8086"]
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    ports: ["3000:3000"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/micgms.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [influxdb]
+
+  trainer:            # trains detector, MIP and TSMP once, into the shared models volume
+    <<: *app
+    command: sh services/entrypoint.sh true
+
+  node1:              # mist layer
+    <<: *app
+    command: python -m services.node
+    environment:
+      <<: *env
+      NODE_ID: node1
+      FAULT_SCENARIO: cycle
+    depends_on:
+      mosquitto: {condition: service_started}
+      trainer: {condition: service_completed_successfully}
+
+  edge:               # edge layer
+    <<: *app
+    command: python -m services.edge
+    environment:
+      <<: *env
+      NODES: node1
+      INFLUX_URL: http://influxdb:8086
+      PERIOD_S: "1.0"
+    depends_on:
+      influxdb: {condition: service_started}
+      node1: {condition: service_started}
+
+volumes:
+  models:

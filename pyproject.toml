@@ -1,0 +1,11 @@
+[project]
+name = "micgms"
+version = "0.1.0"
+description = "Distributed edge intelligence for fault-tolerant microclimate monitoring (MIP at the node, TSMP at the edge)"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "Khalid Bouali"}]
+
+[tool.ruff]
+line-length = 130
+extend-exclude = ["notebooks"]

@@ -1,0 +1,238 @@
+#include <Wire.h>
+#include <esp_sleep.h>
+#include <Adafruit_Sensor.h>
+#include <Adafruit_CCS811.h>
+#include <BH1750.h>
+#include <DHT.h>
+
+
+// --- I2C BUS 1 (SLAVE CONFIGURATION: Communicating with Master A) ---
+// The ESP32 acts as a SLAVE on this bus.
+#define SLAVE_ADDRESS       0x08          // The address Master A will talk to (ESP32's address)
+#define SLAVE_SDA_PIN       21           // GPIO 21 for Slave SDA
+#define SLAVE_SCL_PIN       22          // GPIO 22 for Slave SCL
+#define RX_TX_BUFFER_SIZE 20           // 5 floats
+
+// --- I2C BUS 2 (MASTER CONFIGURATION: Communicating with Sensor) ---
+// The ESP32 acts as a MASTER on this bus (using the Wire1 object).
+#define MASTER_SDA_PIN      26          // GPIO 16 for Master SDA
+#define MASTER_SCL_PIN      27         // GPIO 17 for Master SCL
+
+
+// --- Additional Setup ---
+#define WAKE_UP_PIN 4 // GPIO pin to use for external wake-up 
+
+// Temperature and Humidity Sensor Configuration
+#define DHTTYPE DHT22   // DHT 22  (AM2302), AM2321
+#define DHTPIN 25     // Digital pin connected to the DHT sensor
+DHT dht(DHTPIN, DHTTYPE);
+
+// BH1750 Sensor Configuration
+BH1750 lightMeter;
+
+// CCS811 Sensor Configuration
+Adafruit_CCS811 ccs;
+
+// --- Data and State ---
+volatile bool data_requested = false;
+volatile float t = 0.0;
+volatile float h = 0.0;
+volatile float hic = 0.0;
+volatile float lux = -0.0;
+volatile float co2 = 0.0;
+volatile float tvoc = 0.0;
+
+// Define a structure to hold all sensor data consistently
+// Note: Floats are 4 bytes each, total size of this struct will be 20 bytes.
+typedef struct {
+  float temp;
+  float humi;
+  float illum;
+  float eco2;
+  float etvoc;
+} SensorData_t;
+
+// Global structure instance to store the latest combined readings
+SensorData_t sensorReadings;
+
+
+// ====================================================================
+// --- FUNCTION PROTOTYPES ---
+// ====================================================================
+void onRequestEvent();
+void readSensorData();
+void setupMasterBus();
+void setupSlaveBus();
+
+// =======================================================
+// SETUP
+// =======================================================
+void setup() {
+  Serial.begin(9600);
+  Serial.println("\n=====================================================================================================");
+  Serial.println("--- ESP32 I2C Bridge Initializing ---");
+
+  // Setup the I2C Bus
+  Serial.println("I2C Bridge Ready.");
+  setupMasterBus();
+  setupSlaveBus();
+
+  // Start DHT22 sensor
+  dht.begin(); 
+
+  Serial.printf("Slave Bus 1 (Controller 0) on pins SDA: %d, SCL: %d at Address 0x%02X\n", SLAVE_SDA_PIN, SLAVE_SCL_PIN, SLAVE_ADDRESS);
+  Serial.printf("Master Bus 2 (Controller 1) on pins SDA: %d, SCL: %d connected to Sensors\n", MASTER_SDA_PIN, MASTER_SCL_PIN);
+  Serial.println("=====================================================================================================");
+
+  // 2. Initial Sensor Read
+  readSensorData();
+}
+
+// =======================================================
+// LOOP
+// =======================================================
+void loop() {
+    // 1. Enable GPIO Wakeup (Wake on LOW signal)
+    esp_sleep_enable_ext1_wakeup((1ULL << WAKE_UP_PIN), ESP_EXT1_WAKEUP_ANY_HIGH);
+
+    // 2. Go to Light Sleep
+    Serial.println("Going into Light Sleep, waiting for GPIO trigger...");
+    Serial.flush();
+    esp_light_sleep_start();
+
+    // 3. Sensor Read and Data Update (Happens every wake cycle)
+    readSensorData(); 
+    delay(100); // Small delay to handle any follow-up communication
+}
+
+// ====================================================================
+// --- BUS SETUP FUNCTIONS ---
+// ====================================================================
+void setupMasterBus() {
+  // Initialize I2C Bus 2 (Wire1) as Master to talk to the sensor
+  if (!Wire1.begin(MASTER_SDA_PIN, MASTER_SCL_PIN, 400000)) {
+    Serial.println("Error: Master I2C Bus 2 failed to initialize.");
+    // In a real application, you'd handle this failure, but we continue.
+  }
+  
+  Serial.print("Initializing BH1750 sensor...");
+  // Use the initialized Wire1 bus for the sensor
+  if (!lightMeter.begin(BH1750::CONTINUOUS_HIGH_RES_MODE, 0x23, &Wire1)) {
+    Serial.println("Could not find a valid BH1750 sensor on Master Bus! Check wiring/address.");
+  } else {
+    Serial.println("BH1750 found and initialized.");
+  }
+
+  Serial.print("Initializing CCS811 sensor...");
+  // Use the initialized Wire1 bus for the sensor
+  if(!ccs.begin(0x5a, &Wire1)){
+    Serial.println("Failed to start CCS811 sensor! Please check your wiring.");
+  } else {
+    Serial.println("CCS811 found and initialized.");
+  }
+}
+
+void setupSlaveBus() {
+  // Initialize I2C Bus 1 (Wire) as Slave
+  // The begin function is overloaded in the ESP32 Wire library for setting slave address.
+  
+  if (!Wire.begin((uint8_t)SLAVE_ADDRESS, SLAVE_SDA_PIN, SLAVE_SCL_PIN, 100000)) {
+    Serial.println("Error: Slave I2C Bus 1 failed to initialize.");
+    // Handle failure
+  }
+
+  // Register the event handler to be called when the Master A requests data
+  Wire.onRequest(onRequestEvent);
+  Serial.println("Slave Request handler registered.");
+}
+
+// ====================================================================
+// --- BUS 2 (MASTER) OPERATION: Read the Sensors ---
+// ====================================================================
+void readSensorData() {
+  // This function uses Bus 2 (Wire1) to get the data from the sensors.
+
+  // Reading temperature or humidity takes about 250 milliseconds!
+  // Sensor readings may also be up to 2 seconds 'old'
+  h = dht.readHumidity();
+
+  // Read temperature as Celsius (the default)
+  t = dht.readTemperature();
+
+  // Compute heat index in Celsius (isFahreheit = false)
+  hic = dht.computeHeatIndex(t, h, false);
+  
+  // Read Light Intesity (Illuminance) as Lux
+  lux = lightMeter.readLightLevel();
+
+  // Read TVOC and CO2 from CCS811
+  if (ccs.available()) {
+    if (!ccs.readData()) {
+            co2 = ccs.geteCO2();
+            tvoc = ccs.getTVOC();
+    } else {
+        Serial.println("Error reading sensor data");
+      }
+  }
+
+  // ---------- Handle potential read errors ----------
+  // Temperature and humidity
+  if (isnan(t) || isnan(h)) {
+    Serial.println("Error: Failed to read from DHT22 sensor.");
+    sensorReadings.temp = 0.0; // Use a fallback value
+    sensorReadings.humi = 0.0;
+  } else {
+    sensorReadings.temp = t;
+    sensorReadings.humi = h;
+  }
+
+  // Illuminance
+  if (isnan(lux)) {
+    Serial.println("Error: Failed to read Illuminance from BH1750 sensor.");
+    sensorReadings.illum = -0.0; 
+  } else {
+    sensorReadings.illum = lux;
+  }
+
+  // TVOC and CO2
+  if (isnan(tvoc) || isnan(co2)) {
+    Serial.println("Error: Failed to read TVOC and CO2 from CCS811 sensor.");
+    sensorReadings.eco2 = -0.0;
+    sensorReadings.etvoc = -0.0;
+  } else { 
+    sensorReadings.etvoc =  tvoc;
+    sensorReadings.eco2 = co2;
+  }
+
+  Serial.printf("Internal Data Refreshed: Temperature=(%.2f °C, %.2f °C)| Humidity=%.2f | Illuminance=%.2f lux| CO2 level=%2.f ppm| TVOC=%2.f ppb\n", 
+                t,
+                hic, 
+                h, 
+                lux,
+                co2,
+                tvoc);
+
+}
+
+// ====================================================================
+// --- BUS 1 (SLAVE) OPERATION: Respond to Master A's Request ---
+// ====================================================================
+void onRequestEvent() { 
+    // 1. Master A has requested data.
+    Serial.println("-> Request received from Master A on Slave Bus (Wire).");
+
+    // 3. Sensor Read and Data Update (Happens every wake cycle)
+    readSensorData(); 
+
+    // 2. Prepare the entire structure as a byte array.
+    // We use a pointer cast to treat the struct memory block as raw bytes.
+    byte* byte_array = (byte*) &sensorReadings;
+    size_t data_size = sizeof(sensorReadings);
+
+  
+    // 3. Send the entire data block back to Master A via the Slave Bus (Wire).
+    Wire.write(byte_array, data_size);
+
+    Serial.println("<- Responded to Master A with sensor data.");
+    Serial.println("=====================================================================================================");
+}
