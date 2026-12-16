@@ -59,8 +59,8 @@ The honest takeaway: learned recovery pays off for long single-sensor outages; f
 The first build downloads PyTorch (CPU), so allow a few minutes.
 
 ```bash
-git clone https://github.com/Khalid-Bo/micgms
-cd micgms
+git clone https://github.com/Khalid-Bo/A-distributed-edge-intelligence-framework-for-fault-tolerant-greenhouse-microclimate-monitoring.git
+cd A-distributed-edge-intelligence-framework-for-fault-tolerant-greenhouse-microclimate-monitoring
 docker compose up --build
 ```
 
