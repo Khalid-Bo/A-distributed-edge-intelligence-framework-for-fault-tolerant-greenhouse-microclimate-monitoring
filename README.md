@@ -48,6 +48,8 @@ Evaluated on a public greenhouse dataset with injected stuck, offset and drift f
 | Rule-based detector | Found about half of the injected faults |
 | Latency on the prototype | Node 10 to 190 ms, edge 49 to 61 ms, whole system 160 to 220 ms (sampling period: 10 min) |
 
+Full tables (accuracy, recovery by outage duration, detection, cost on Raspberry Pi 4 and 5, latency): [benchmark/results.md](benchmark/results.md).
+
 The honest takeaway: learned recovery pays off for long single-sensor outages; for short gaps and one-step forecasts, simple estimates are hard to beat. That is why every benchmark in this repository keeps those baselines.
 
 ## Quick start
@@ -87,7 +89,7 @@ To run the live demo on it: `CSV=/app/data/<file>.csv docker compose up --build`
 | `micgms/tsmp.py` | TSMP: LSTM, GRU and L-TransNet in PyTorch; persistence and seasonal naive baselines |
 | `micgms/faults.py` | Fault injection: outage, stuck, offset, drift |
 | `services/` | Node (mist) and coordinator (edge) services over MQTT, request-driven |
-| `benchmark/outage.py` | Outage-duration benchmark against simple estimates |
+| `benchmark/` | Paper results (`results.md`) and the outage-duration benchmark (`outage.py`) |
 | `firmware/esp32/` | ESP32 node firmware (DHT22, BH1750, CCS811; I2C slave; light sleep) |
 | `firmware/master/` | Master-board reader: wakes the ESP32, reads and checks each frame |
 | `notebooks/` | The full notebook used for the paper (preprocessing, tuning, statistics, figures) |

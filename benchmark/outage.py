@@ -2,7 +2,7 @@
 
 Single-sensor outage  -> MIP vs last observed value vs linear interpolation (offline reference).
 Whole-node outage     -> TSMP (recursive) vs persistence vs seasonal naive.
-Run after scripts.train. Writes benchmark/results.md.
+Run after scripts.train. Writes benchmark/results_local.md (the paper results are in results.md).
 """
 from __future__ import annotations
 
@@ -80,4 +80,4 @@ if __name__ == "__main__":
     df = load_csv(a.csv) if a.csv else synthetic()
     table = run(df, Path(a.models), a.tsmp_file, a.trials, a.seed)
     print(table)
-    Path(__file__).with_name("results.md").write_text(table + "\n", encoding="utf-8")
+    Path(__file__).with_name("results_local.md").write_text(table + "\n", encoding="utf-8")

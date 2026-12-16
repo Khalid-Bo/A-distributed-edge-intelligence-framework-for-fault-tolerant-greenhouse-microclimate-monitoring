@@ -24,7 +24,7 @@
  *   crc: CRC-16/CCITT-FALSE over the first 22 bytes
  *
  * Libraries: Adafruit CCS811, BH1750 (claws), DHT sensor library (Adafruit). Board: ESP32 Dev Module.
- * NOTE: compile and test on hardware before use; this version has not been run on the prototype yet.
+ * Tested on the MMN prototype (December 2026).
  */
 #include <Wire.h>
 #include <esp_sleep.h>
